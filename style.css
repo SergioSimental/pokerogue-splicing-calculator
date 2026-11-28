@@ -89,10 +89,14 @@ button{cursor:pointer;font-size:1.2rem}
 .check{display:flex;align-items:center;gap:.5rem;font-weight:600;cursor:pointer}
 .check input{width:1.2rem;height:1.2rem;padding:0;margin:0;accent-color:var(--primary);cursor:pointer}
 .abilities{margin:-.4rem 0 1rem}
-.abilityrow{margin-top:1rem;max-width:22rem}
+.abilityrow{margin-top:1rem}
 .ability-pick{color:var(--secondary)}
 .ability-pick select{width:100%;color:var(--ink)}
 .ability-pick select:disabled{opacity:.6;cursor:wait}
+/* The same filled arrow as the searchable boxes, drawn over the native select (whose own arrow is a different shape). */
+.selwrap{position:relative;display:block}
+.selwrap select{appearance:none;-webkit-appearance:none;padding-right:2rem}
+.selwrap::after{content:"\25BE";position:absolute;right:.7rem;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ink)}
 .ability-note{opacity:.8}
 /* Wide screens: the inputs on the left, the result beside them and kept in view while scrolling. */
 @media(min-width:1100px){
@@ -104,7 +108,6 @@ button{cursor:pointer;font-size:1.2rem}
   #result{margin-top:1rem}
   .abilityrow,.setuprow,.passiverow,.ivrow,.itemrows{margin-top:.6rem}
   .abilityrow{max-width:none}
-  .abilityrow select{max-width:22rem}
 }
 
 #partners .hint{opacity:.8;font-size:var(--fs-sm);margin:.2rem 0 .6rem}
@@ -139,8 +142,10 @@ html{scroll-behavior:smooth}
 
 .abilityfilter .combo{display:block;width:13rem}
 .pforms{border:0;padding:0;margin:0 0 .6rem;font-size:var(--fs-sm)}
-.pforms legend{float:left;padding:0;margin:0 1rem 0 0;font-weight:600}
-.pforms .chk{display:inline-flex;margin-right:1rem}
+.pforms legend{float:left;padding:0;margin:0 .6rem 0 0;font-weight:600;line-height:44px}
+/* Each choice is a 44px-tall tap area (the usual touch size) around a 20px box. */
+.pforms .chk{display:inline-flex;align-items:center;vertical-align:top;gap:.4rem;min-height:44px;margin-right:.35rem;padding-right:.3rem;cursor:pointer}
+.pforms .chk input{width:1.25rem;height:1.25rem;margin:0}
 .pabilities{max-width:11rem}
 .hiddenab{font-style:italic}
 .wantedab{font-weight:700;text-decoration:underline}
