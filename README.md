@@ -109,7 +109,6 @@ A GitHub Actions workflow (`.github/workflows/update-data.yml`) runs the same sc
 - Check the stats with vitamins, Macho Brace, Soul Dew and Shuckle Juice against the real game when a real case is available (PokeRogue's own tests only cover Eviolite and the species items, and those already match)
 - Try the page in Safari on an iPhone. It has been checked on a Pixel 9a in Chrome, portrait and landscape (the layout, and the link shown in the address bar), but not in Safari, which limits how often the address may be changed, so check the address bar while typing fast and the Ability box after a partner is chosen from the list
 - Try the page with a screen reader (VoiceOver or NVDA). Roles, button names and a screen-reader-only class are in place, but nothing has been listened to; the partner table on a phone is the likeliest place for a surprise
-- Update the dependencies that are behind: vitest and `@types/node` have small updates, and jsdom 28 to 31 and TypeScript 5.9 to 7 are larger jumps to take when wanted
 - Split the Best partner panel out of `src/main.ts` if that file keeps growing (it is about 700 lines today and well covered by tests, so there is no hurry)
 
 ## License
