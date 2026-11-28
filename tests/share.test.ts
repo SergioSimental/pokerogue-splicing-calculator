@@ -148,6 +148,12 @@ describe("partner filters in the link", () => {
     expect(decodeSetup("rb=3").filters?.rankBy).toBe("total"); // positions are not accepted
   });
 
+  it("leaves rb out when the rank is not one of the six stats", () => {
+    for (const rankBy of [6, -1, Number.NaN, "nonsense" as never, "length" as never, "0" as never]) {
+      expect(part(encodeSetup(withFilters({ rankBy })), "rb")).toBeUndefined();
+    }
+  });
+
   it("writes the ability name and reads it back, including spaces and apostrophes", () => {
     for (const ability of ["Intimidate", "Thick Fat", "Dragon's Maw", "Mind's Eye"]) {
       const query = encodeSetup(withFilters({ ability }));
