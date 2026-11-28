@@ -149,7 +149,7 @@ describe("partner filters in the link", () => {
   });
 
   it("leaves rb out when the rank is not one of the six stats", () => {
-    for (const rankBy of [6, -1, Number.NaN]) {
+    for (const rankBy of [6, -1, Number.NaN, "nonsense" as never, "length" as never, "0" as never]) {
       expect(part(encodeSetup(withFilters({ rankBy })), "rb")).toBeUndefined();
     }
   });

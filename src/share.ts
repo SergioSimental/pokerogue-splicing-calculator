@@ -101,7 +101,7 @@ export function encodeSetup(setup: Setup): string {
   if (secondary) parts.push(`si=${enc(secondary).replace(/%2C/g, ",")}`);
   const f = setup.filters;
   // A rank that is not one of the six stats cannot come from the page, but a hand-built setup could; it is left out.
-  const rankName = f.rankBy === "total" ? undefined : STAT_NAMES[f.rankBy];
+  const rankName = typeof f.rankBy === "number" ? STAT_NAMES[f.rankBy] : undefined;
   if (rankName) parts.push(`rb=${rankName.toLowerCase()}`);
   if (f.type) parts.push(`rt=${enc(f.type)}`);
   if (f.ability) parts.push(`ra=${enc(f.ability)}`);
