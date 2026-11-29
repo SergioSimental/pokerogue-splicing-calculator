@@ -10,24 +10,13 @@ import { fusedSpeciesName } from "./fusionName.js";
 import { NATURES, natureLabel, natureMultiplier } from "./natures.js";
 import { countedNote, rankPartners } from "./partners.js";
 import { decodeSetup, defaultFilters, emptyItems, encodeSetup, type Setup, type SharedSetup } from "./share.js";
+import { COLORS, el, fmt, h, marker, restrictToDigits } from "./dom.js";
 import { STAT_NAMES, type Pokemon, type PokemonType } from "./types.js";
 
-const COLORS: Record<PokemonType, string> = {
-  Normal: "#8a8a72", Fire: "#e2622a", Water: "#4a7fd6", Electric: "#c9a010",
-  Grass: "#4f9a3c", Ice: "#5aa9a9", Fighting: "#a5302a", Poison: "#8d3a9a",
-  Ground: "#b8935a", Flying: "#7a70d6", Psychic: "#d63f74", Bug: "#829412",
-  Rock: "#94802a", Ghost: "#65508a", Dragon: "#5b2fd0", Dark: "#5a463a",
-  Steel: "#6d6d8a", Fairy: "#c96a8a",
-};
 const MAX_STAT = 255;
 
 let dex: Pokemon[] = [];
 
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(`Missing element #${id}`);
-  return node as T;
-}
 const primaryBox = new Combobox(el<HTMLInputElement>("primary"), el<HTMLUListElement>("primary-list"), render);
 const secondaryBox = new Combobox(el<HTMLInputElement>("secondary"), el<HTMLUListElement>("secondary-list"), render);
 const natureBox = new Combobox(el<HTMLInputElement>("nature"), el<HTMLUListElement>("nature-list"), render);
@@ -121,52 +110,10 @@ function readHeld(group: HeldGroup, vitaminLimit: (stat: number) => number): Hel
   };
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");
-
 const natureChoices: Choice[] = NATURES.map(n => ({ label: natureLabel(n), text: normalize(natureLabel(n)) }));
-const CONTROL_KEYS = new Set([
-  "Backspace", "Delete", "Tab", "Enter", "Escape",
-  "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End",
-]);
-
-/** Block every key except 0-9 (and editing/navigation keys) from reaching the box. */
-function restrictToDigits(input: HTMLInputElement): void {
-  input.addEventListener("keydown", e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || CONTROL_KEYS.has(e.key)) return;
-    if (e.key.length === 1 && !/[0-9]/.test(e.key)) e.preventDefault();
-  });
-  // Covers on-screen keyboards, where keydown does not report the real key.
-  input.addEventListener("beforeinput", e => {
-    if (e.data && /\D/.test(e.data)) e.preventDefault();
-  });
-  // Pasted text keeps digits only.
-  input.addEventListener("paste", e => {
-    e.preventDefault();
-    const digits = (e.clipboardData?.getData("text") ?? "").replace(/\D/g, "");
-    if (digits) {
-      input.value = digits;
-      input.dispatchEvent(new Event("input"));
-    }
-  });
-}
 
 // A stat raised past the bar's scale (Old Gateau, Sweet Shuckle Juice) just fills the bar.
 const pct = (v: number) => `${Math.min(100, (v / MAX_STAT) * 100)}%`;
-
-/** Creates an element whose text is set with textContent (never parsed as HTML). */
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function marker(className: string, title: string, position: string): HTMLSpanElement {
-  const node = h("span", className);
-  node.title = title;
-  node.style.setProperty("--pos", position);
-  return node;
-}
 
 // The ability list belongs to the secondary Pokémon, so it is rebuilt (and reset to the first
 // ability) only when the secondary Pokémon changes, not on every re-render.
