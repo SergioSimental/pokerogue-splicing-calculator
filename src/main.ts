@@ -1,4 +1,4 @@
-import { abilityChoices, type AbilityChoice } from "./abilities.js";
+import { createAbilityPick } from "./abilityPick.js";
 import { Combobox, normalize, type Choice } from "./ui/combobox.js";
 import { abilityStatNote, activeAbilities, hasHpIsOne } from "./abilityStats.js";
 import { clampIv, clampLevel, fuse, statAtLevel } from "./fuse.js";
@@ -8,10 +8,10 @@ import {
 } from "./heldItems.js";
 import { fusedSpeciesName } from "./fusionName.js";
 import { NATURES, natureLabel, natureMultiplier } from "./natures.js";
-import { countedNote, rankPartners } from "./partners.js";
+import { createPartnerPanel } from "./partnerPanel.js";
 import { decodeSetup, defaultFilters, emptyItems, encodeSetup, type Setup, type SharedSetup } from "./share.js";
 import { COLORS, el, fmt, h, marker, restrictToDigits } from "./dom.js";
-import { STAT_NAMES, type Pokemon, type PokemonType } from "./types.js";
+import { STAT_NAMES, type Pokemon } from "./types.js";
 
 const MAX_STAT = 255;
 
@@ -117,32 +117,8 @@ const pct = (v: number) => `${Math.min(100, (v / MAX_STAT) * 100)}%`;
 
 // The ability list belongs to the secondary Pokémon, so it is rebuilt (and reset to the first
 // ability) only when the secondary Pokémon changes, not on every re-render.
-let abilityListFor = -1;
-let abilityList: AbilityChoice[] = [];
-
-/** Set when a partner is chosen from the Best partner list while an ability is asked for: the Ability box then shows that one. */
-let abilityOnPick: string | undefined;
-
-function syncAbilityOptions(secondary: Pokemon): void {
-  if (abilityListFor !== secondaryBox.index) {
-    abilityListFor = secondaryBox.index;
-    abilityList = abilityChoices(secondary);
-    abilitySelect.replaceChildren(
-      ...abilityList.map((choice, i) => {
-        const option = h("option", undefined, choice.label);
-        option.value = String(i);
-        return option;
-      }),
-    );
-    abilitySelect.selectedIndex = 0; // explicit, so the reset is the same in every browser and in jsdom
-    abilitySelect.disabled = abilityList.length === 0;
-  }
-  if (abilityOnPick !== undefined) {
-    const index = abilityList.findIndex(choice => choice.name === abilityOnPick);
-    if (index >= 0) abilitySelect.selectedIndex = index;
-    abilityOnPick = undefined;
-  }
-}
+const ability = createAbilityPick(abilitySelect, () => secondaryBox.index);
+const panel = createPartnerPanel({ getDex: () => dex, secondaryBox, passiveToggle, ability, onChange: render });
 
 /** Shows the species items this Pokémon can use itself and clears the rest. */
 function syncSpeciesItems(group: HeldGroup, pokemon: Pokemon): void {
@@ -192,7 +168,7 @@ function render(): void {
   const primary = dex[primaryBox.index];
   const secondary = dex[secondaryBox.index];
   if (!primary || !secondary) return;
-  syncAbilityOptions(secondary);
+  ability.sync(secondary);
   syncSpeciesItems(primaryItems, primary);
   syncSpeciesItems(secondaryItems, secondary);
   const fusedName = fusedSpeciesName(primary.fusionName, secondary.fusionName);
@@ -212,7 +188,7 @@ function render(): void {
   const f = fuse(primary, secondary, { sweetJuice: held.sweetJuice, foulJuice: held.foulJuice, oldGateau: held.oldGateau });
   // A fused Pokémon takes its ability from its secondary Pokémon (the one the user picked above) and its passive
   // from the primary Pokémon, once that passive is unlocked.
-  const chosenAbility = abilityList[Number(abilitySelect.value)] ?? abilityList[0];
+  const chosenAbility = ability.list()[Number(abilitySelect.value)] ?? ability.list()[0];
   const activeNames = activeAbilities(chosenAbility?.name, primary.passive, passiveToggle.checked);
   // The permanent stat: base stats, level, IV, nature, vitamins, Soul Dew and Macho Brace (and Wonder Guard's 1 HP).
   const atLevel = f.stats.map((v, i) =>
@@ -288,108 +264,8 @@ function render(): void {
     h("div", "total", total),
     legend,
   );
-  renderPartners(primary, level, ivs, held, natureBox.index);
+  panel.render(primary, level, ivs, held, natureBox.index);
   writeLink(primary, secondary);
-}
-
-const rankSel = el<HTMLSelectElement>("rank-by");
-const typeSel = el<HTMLSelectElement>("rank-type");
-const maxChk = el<HTMLInputElement>("rank-hidemax");
-const megaChk = el<HTMLInputElement>("rank-hidemega");
-const specialChk = el<HTMLInputElement>("rank-hidespecial");
-const partnerBody = el<HTMLElement>("partner-body");
-const abilityFilterBox = new Combobox(el<HTMLInputElement>("rank-ability"), el<HTMLUListElement>("rank-ability-list"), render);
-const ANY_ABILITY = "Any ability";
-/** Every ability in the data, after "Any ability", in the order the filter's list shows them. */
-let abilityNames: string[] = [ANY_ABILITY];
-const wantedAbility = (): string | undefined => (abilityFilterBox.index > 0 ? abilityNames[abilityFilterBox.index] : undefined);
-for (const t of Object.keys(COLORS)) typeSel.append(new Option(t, t));
-for (const c of [rankSel, typeSel, maxChk, megaChk, specialChk]) c.addEventListener("change", () => render());
-
-/** The partner whose button was just used, so focus can return to it after the list is redrawn. */
-let refocusPartner: string | undefined;
-
-function renderPartners(primary: Pokemon, level: number, ivs: number[], held: ReturnType<typeof mergeHeldItems>, nature: number): void {
-  const by = rankSel.value === "total" ? "total" : Number(rankSel.value);
-  const top = rankPartners(primary, dex, {
-    level, ivs, rankBy: by, hideMax: maxChk.checked, hideMega: megaChk.checked, hideSpecial: specialChk.checked, limit: 10,
-    type: (typeSel.value || undefined) as PokemonType | undefined,
-    ability: wantedAbility(),
-    passive: primary.passive,
-    passiveUnlocked: passiveToggle.checked,
-    natureMultiplier: i => natureMultiplier(NATURES[nature], i),
-    baseItems: { sweetJuice: held.sweetJuice, foulJuice: held.foulJuice, oldGateau: held.oldGateau },
-    heldFor: i => ({ vitamin: held.vitamins[i], machoBrace: held.machoBrace, soulDew: held.soulDew }),
-  });
-  const wanted = wantedAbility();
-  const passiveLine = h("p", "hint", passiveToggle.checked
-    ? `Passive (from ${primary.name}, so the same for every partner): ${primary.passive}`
-    : "Passive: tick “Passive ability unlocked” above to include the primary's passive.");
-  const table = h("table", "partners");
-  table.setAttribute("role", "table"); // keeps the table meaning when the narrow-screen layout stops drawing it as a table
-  const rankedBy = by === "total" ? "total" : STAT_NAMES[by] ?? "total";
-  table.append(h("caption", "sr-only", `Best partners for ${primary.name}, ranked by ${rankedBy}. Choose a name to use it as the secondary.`));
-  const head = h("tr");
-  head.append(h("th", undefined, "#"), h("th", undefined, "Partner"), h("th", undefined, "Types"), h("th", undefined, "Abilities"));
-  STAT_NAMES.forEach((n, i) => head.append(h("th", by === i ? "hot" : undefined, n)));
-  head.append(h("th", by === "total" ? "hot" : undefined, "Total"));
-  head.setAttribute("role", "row");
-  Array.from(head.children).forEach(th => { th.setAttribute("scope", "col"); th.setAttribute("role", "columnheader"); });
-  table.append(head);
-  const current = dex[secondaryBox.index];
-  top.forEach((p, n) => {
-    const tr = h("tr", "prow");
-    tr.setAttribute("role", "row");
-    // The name is a real button, so keyboards and screen readers can use it. Clicking anywhere else in the row works too.
-    const choose = h("button", "pickbtn", p.secondary.name);
-    choose.type = "button";
-    choose.dataset.name = p.secondary.name;
-    choose.setAttribute("aria-label", `Use ${p.secondary.name} as the secondary`);
-    if (p.secondary === current) choose.setAttribute("aria-current", "true");
-    tr.onclick = () => {
-      refocusPartner = p.secondary.name;
-      abilityOnPick = wantedAbility(); // the list counted this ability for the partner, so the card should too
-      secondaryBox.setIndex(dex.indexOf(p.secondary));
-      render();
-    };
-    const name = h("td", "pname");
-    name.append(choose);
-    const types = h("td", "ptypes");
-    for (const t of p.types) { const c = h("span", "type", t); c.style.background = COLORS[t]; types.append(c); }
-    const abilities = h("td", "pabilities");
-    p.abilities.forEach((a, k) => {
-      if (k > 0) abilities.append(", ");
-      const span = h("span", a.hidden ? "hiddenab" : undefined, a.name);
-      if (a.hidden) {
-        span.title = "Hidden ability"; // for hovering; the hidden text below is what screen readers and touch screens get
-        span.append(h("span", "sr-only", " (hidden ability)"));
-      }
-      if (a.name === wanted) span.classList.add("wantedab");
-      abilities.append(span);
-    });
-    tr.append(h("td", undefined, String(n + 1)), name, types, abilities);
-    // The labels are only drawn on narrow screens, where each partner becomes a small card.
-    p.stats.forEach((v, i) => {
-      const cell = h("td", by === i ? "hot" : undefined, fmt(v));
-      cell.dataset.label = STAT_NAMES[i] ?? "";
-      tr.append(cell);
-    });
-    const totalCell = h("td", by === "total" ? "hot" : undefined, fmt(p.total));
-    totalCell.dataset.label = "Total";
-    tr.append(totalCell);
-    Array.from(tr.children).forEach(cell => cell.setAttribute("role", "cell"));
-    table.append(tr);
-  });
-  // With no matches the message stands alone, so the passive line does not distract from it.
-  const counted = countedNote(wanted, primary.passive, passiveToggle.checked);
-  const countedLine = counted ? [h("p", "hint partnote", counted)] : [];
-  partnerBody.replaceChildren(...(top.length ? [passiveLine, ...countedLine, table] : [h("p", undefined, "No partners match these filters.")]));
-  // Picking a partner redraws the list, so keyboard focus goes back to the button that was used.
-  if (refocusPartner !== undefined) {
-    const name = refocusPartner;
-    refocusPartner = undefined;
-    Array.from(partnerBody.querySelectorAll<HTMLButtonElement>("button.pickbtn")).find(b => b.dataset.name === name)?.focus();
-  }
 }
 
 // ---- Shareable links: the current build lives in the page's query string ----
@@ -401,7 +277,7 @@ let applying = false;
 
 function currentSetup(primary: Pokemon, secondary: Pokemon): Setup {
   const ivs = ivInputs.map(input => clampIv(Number(input.value)));
-  const choice = abilityList[Number(abilitySelect.value)];
+  const choice = ability.list()[Number(abilitySelect.value)];
   return {
     primary: primary.name,
     secondary: secondary.name,
@@ -413,14 +289,7 @@ function currentSetup(primary: Pokemon, secondary: Pokemon): Setup {
     passive: passiveToggle.checked,
     primaryItems: readHeld(primaryItems, i => ivs[i] ?? 0),
     secondaryItems: readHeld(secondaryItems, i => ivs[i] ?? 0),
-    filters: {
-      rankBy: rankSel.value === "total" ? "total" : Number(rankSel.value),
-      type: typeSel.value,
-      ability: wantedAbility() ?? "",
-      hideMax: maxChk.checked,
-      hideMega: megaChk.checked,
-      hideSpecial: specialChk.checked,
-    },
+    filters: panel.filters(),
   };
 }
 
@@ -507,22 +376,12 @@ function applySetup(setup: SharedSetup): string[] {
     setHeld(primaryItems, setup.primaryItems ?? emptyItems());
     setHeld(secondaryItems, setup.secondaryItems ?? emptyItems());
     clampVitamins();
-    const filters = setup.filters ?? defaultFilters();
-    rankSel.value = String(filters.rankBy);
-    const wantedType = Object.keys(COLORS).find(t => t.toLowerCase() === filters.type.toLowerCase());
-    if (filters.type && !wantedType) unused.push(`type "${filters.type}"`);
-    typeSel.value = wantedType ?? "";
-    const abilityIndex = filters.ability ? abilityNames.findIndex(n => n.toLowerCase() === filters.ability.toLowerCase()) : 0;
-    if (filters.ability && abilityIndex < 1) unused.push(`partner ability "${filters.ability}"`);
-    abilityFilterBox.setIndex(Math.max(0, abilityIndex));
-    maxChk.checked = filters.hideMax;
-    megaChk.checked = filters.hideMega;
-    specialChk.checked = filters.hideSpecial;
+    unused.push(...panel.setFilters(setup.filters ?? defaultFilters()));
     // A first pass builds this secondary's ability list and shows the species items its Pokémon can use.
     render();
     abilitySelect.value = "0"; // a link without an ability means the first one, even when the secondary did not change
     if (setup.ability) {
-      const index = abilityList.findIndex(choice => choice.name.toLowerCase() === setup.ability?.toLowerCase());
+      const index = ability.list().findIndex(choice => choice.name.toLowerCase() === setup.ability?.toLowerCase());
       if (index < 0) unused.push(`ability "${setup.ability}"`);
       else abilitySelect.value = String(index);
     }
@@ -594,8 +453,7 @@ async function init(): Promise<void> {
     p.abilities.regular.forEach(a => names.add(a));
     if (p.abilities.hidden) names.add(p.abilities.hidden);
   }
-  abilityNames = [ANY_ABILITY, ...[...names].sort((a, b) => a.localeCompare(b))];
-  abilityFilterBox.setChoices(abilityNames.map(label => ({ label, text: normalize(label) })), 0);
+  panel.setAbilityNames([...names].sort((a, b) => a.localeCompare(b)));
   primaryBox.setChoices(dexChoices, Math.max(0, dex.findIndex(p => p.name === "Charizard")));
   secondaryBox.setChoices(dexChoices, Math.max(0, dex.findIndex(p => p.name === "Garchomp")));
   for (const input of ivInputs) {

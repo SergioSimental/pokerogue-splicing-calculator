@@ -109,4 +109,12 @@ describe("partner filters and the link", () => {
     expect(value("rank-ability")).toBe("Any ability");
     expect(location.search).not.toMatch(/rb=|rt=|ra=|hf=/);
   });
+
+  it("does not take the list's own 'Any ability' entry as an ability, and says so", () => {
+    history.replaceState(null, "", "/?p=Ditto&s=Snorlax&ra=Any%20ability");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(value("rank-ability")).toBe("Any ability");
+    expect($("#share-note")?.textContent).toContain('partner ability "Any ability"');
+    expect(location.search).not.toContain("ra=");
+  });
 });
