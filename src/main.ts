@@ -2,10 +2,8 @@ import { createAbilityPick } from "./abilityPick.js";
 import { Combobox, normalize, type Choice } from "./ui/combobox.js";
 import { abilityStatNote, activeAbilities, hasHpIsOne } from "./abilityStats.js";
 import { clampIv, clampLevel, fuse, statAtLevel } from "./fuse.js";
-import {
-  battleMultiplier, battleStat, clampCount, fusedItemLines, HELD_ITEM_LIMITS, mergeHeldItems, SPECIES_ITEMS,
-  speciesItemsOf, type HeldItems,
-} from "./heldItems.js";
+import { battleMultiplier, battleStat, fusedItemLines, mergeHeldItems } from "./heldItems.js";
+import { createHeldPanel } from "./heldPanel.js";
 import { fusedSpeciesName } from "./fusionName.js";
 import { NATURES, natureLabel, natureMultiplier } from "./natures.js";
 import { createPartnerPanel } from "./partnerPanel.js";
@@ -26,89 +24,13 @@ const abilitySelect = el<HTMLSelectElement>("ability");
 const ivInputs = STAT_NAMES.map((_, i) => el<HTMLInputElement>(`iv${i}`));
 const result = el<HTMLElement>("result");
 
-/** The held item boxes of one Pokémon. The primary Pokémon's ids have no prefix, the secondary's start with "secondary-". */
-interface HeldGroup {
-  soulDew: HTMLInputElement;
-  machoBrace: HTMLInputElement;
-  /** In the order of the stats (HP Up = HP, Protein = Atk, ...). */
-  vitamins: HTMLInputElement[];
-  sweetJuice: HTMLInputElement;
-  foulJuice: HTMLInputElement;
-  oldGateau: HTMLInputElement;
-  eviolite: HTMLInputElement;
-  speciesBox: HTMLElement;
-  species: Map<string, { row: HTMLLabelElement; box: HTMLInputElement }>;
-}
 
-function heldGroup(prefix: string): HeldGroup {
-  const speciesBox = el<HTMLElement>(`${prefix}species-items`);
-  // One checkbox per species-specific item, built once and shown only while this Pokémon can use it.
-  const species = new Map<string, { row: HTMLLabelElement; box: HTMLInputElement }>();
-  for (const item of SPECIES_ITEMS) {
-    const box = h("input");
-    box.type = "checkbox";
-    box.id = `${prefix}item-${item.id}`;
-    const text = h("span");
-    text.append(h("b", undefined, item.name));
-    const row = h("label", "chip");
-    row.title = `${item.name} ${item.effect}`;
-    row.hidden = true;
-    row.append(box, text);
-    species.set(item.id, { row, box });
-    speciesBox.append(row);
-  }
-  return {
-    soulDew: el<HTMLInputElement>(`${prefix}soul-dew`),
-    machoBrace: el<HTMLInputElement>(`${prefix}macho-brace`),
-    vitamins: STAT_NAMES.map((_, i) => el<HTMLInputElement>(`${prefix}vitamin${i}`)),
-    sweetJuice: el<HTMLInputElement>(`${prefix}sweet-shuckle-juice`),
-    foulJuice: el<HTMLInputElement>(`${prefix}foul-shuckle-juice`),
-    oldGateau: el<HTMLInputElement>(`${prefix}old-gateau`),
-    eviolite: el<HTMLInputElement>(`${prefix}eviolite`),
-    speciesBox,
-    species,
-  };
-}
-const primaryItems = heldGroup("");
-const secondaryItems = heldGroup("secondary-");
-
-// The help list under the item boxes also describes each species item.
-const helpList = el<HTMLElement>("item-help-list");
-for (const item of SPECIES_ITEMS) {
-  const line = h("li");
-  line.append(h("b", undefined, item.name), ` ${item.effect}, only for ${item.species.join(", ")}.`);
-  helpList.append(line);
-}
 
 /**
  * The primary Pokémon's IV for a stat, which is the most vitamins either Pokémon's box takes for it: the fused
  * Pokémon keeps the primary's IVs, and the secondary's own IVs are not asked for.
  */
-const primaryIv = (stat: number) => clampIv(Number(ivInputs[stat]?.value));
-
-/** Every number box of a group with its limit. Counts are kept to digits and clamped to the game's stack limits. */
-function numberBoxes(group: HeldGroup, vitaminLimit: (stat: number) => number) {
-  return [
-    { input: group.soulDew, limit: () => HELD_ITEM_LIMITS.soulDew },
-    { input: group.machoBrace, limit: () => HELD_ITEM_LIMITS.machoBrace },
-    ...group.vitamins.map((input, i) => ({ input, limit: () => vitaminLimit(i) })),
-  ];
-}
-const heldBoxes = [...numberBoxes(primaryItems, primaryIv), ...numberBoxes(secondaryItems, primaryIv)];
-
-/** What a Pokémon holds according to its boxes, with every count held to its limit. */
-function readHeld(group: HeldGroup, vitaminLimit: (stat: number) => number): HeldItems {
-  return {
-    soulDew: clampCount(Number(group.soulDew.value), HELD_ITEM_LIMITS.soulDew),
-    machoBrace: clampCount(Number(group.machoBrace.value), HELD_ITEM_LIMITS.machoBrace),
-    vitamins: group.vitamins.map((input, i) => clampCount(Number(input.value), vitaminLimit(i))),
-    sweetJuice: group.sweetJuice.checked,
-    foulJuice: group.foulJuice.checked,
-    oldGateau: group.oldGateau.checked,
-    eviolite: group.eviolite.checked,
-    species: [...group.species].filter(([, { box }]) => box.checked).map(([id]) => id),
-  };
-}
+const heldPanel = createHeldPanel(stat => clampIv(Number(ivInputs[stat]?.value)), render);
 
 const natureChoices: Choice[] = NATURES.map(n => ({ label: natureLabel(n), text: normalize(natureLabel(n)) }));
 
@@ -120,68 +42,21 @@ const pct = (v: number) => `${Math.min(100, (v / MAX_STAT) * 100)}%`;
 const ability = createAbilityPick(abilitySelect, () => secondaryBox.index);
 const panel = createPartnerPanel({ getDex: () => dex, secondaryBox, passiveToggle, ability, onChange: render });
 
-/** Shows the species items this Pokémon can use itself and clears the rest. */
-function syncSpeciesItems(group: HeldGroup, pokemon: Pokemon): void {
-  const shown = new Set(speciesItemsOf(pokemon).map(item => item.id));
-  for (const [id, { row, box }] of group.species) {
-    row.hidden = !shown.has(id);
-    if (row.hidden) box.checked = false; // a hidden item must not stay ticked
-  }
-  group.speciesBox.hidden = shown.size === 0;
-}
 
-/** Pulls both Pokémon's vitamin boxes down to the primary's IVs (after an IV is lowered or items are swapped in). */
-function clampVitamins(): void {
-  for (const group of [primaryItems, secondaryItems]) {
-    group.vitamins.forEach((input, i) => {
-      input.value = String(clampCount(Number(input.value), primaryIv(i)));
-    });
-  }
-}
 
-/** Moves each Pokémon's items to the other box set, so they stay with their Pokémon when the two are swapped. */
-function swapHeldItems(): void {
-  const swapValue = (a: HTMLInputElement, b: HTMLInputElement) => {
-    [a.value, b.value] = [b.value, a.value];
-  };
-  const swapChecked = (a: HTMLInputElement, b: HTMLInputElement) => {
-    [a.checked, b.checked] = [b.checked, a.checked];
-  };
-  swapValue(primaryItems.soulDew, secondaryItems.soulDew);
-  swapValue(primaryItems.machoBrace, secondaryItems.machoBrace);
-  primaryItems.vitamins.forEach((input, i) => {
-    const other = secondaryItems.vitamins[i];
-    if (other) swapValue(input, other);
-  });
-  swapChecked(primaryItems.sweetJuice, secondaryItems.sweetJuice);
-  swapChecked(primaryItems.foulJuice, secondaryItems.foulJuice);
-  swapChecked(primaryItems.oldGateau, secondaryItems.oldGateau);
-  swapChecked(primaryItems.eviolite, secondaryItems.eviolite);
-  for (const [id, { box }] of primaryItems.species) {
-    const other = secondaryItems.species.get(id);
-    if (other) swapChecked(box, other.box);
-  }
-  clampVitamins();
-}
 
 function render(): void {
   const primary = dex[primaryBox.index];
   const secondary = dex[secondaryBox.index];
   if (!primary || !secondary) return;
   ability.sync(secondary);
-  syncSpeciesItems(primaryItems, primary);
-  syncSpeciesItems(secondaryItems, secondary);
+  heldPanel.syncSpecies(primary, secondary);
   const fusedName = fusedSpeciesName(primary.fusionName, secondary.fusionName);
   const level = clampLevel(Number(levelInput.value));
   const ivs = ivInputs.map(input => clampIv(Number(input.value)));
   // Vitamins are held to the primary's IV for that stat, in both boxes.
-  for (const group of [primaryItems, secondaryItems]) {
-    group.vitamins.forEach((input, i) => {
-      input.max = String(ivs[i] ?? 0);
-    });
-  }
-  const primaryHeld = readHeld(primaryItems, i => ivs[i] ?? 0);
-  const secondaryHeld = readHeld(secondaryItems, i => ivs[i] ?? 0);
+  heldPanel.limitVitamins(ivs);
+  const { primary: primaryHeld, secondary: secondaryHeld } = heldPanel.read(ivs);
   // On fusion the game moves everything the secondary holds onto the primary, so that is what the stats use.
   const held = mergeHeldItems(primaryHeld, secondaryHeld, ivs);
   // Shuckle Juice and Old Gateau change the primary Pokémon's own base stats before the two are averaged.
@@ -278,6 +153,7 @@ let applying = false;
 function currentSetup(primary: Pokemon, secondary: Pokemon): Setup {
   const ivs = ivInputs.map(input => clampIv(Number(input.value)));
   const choice = ability.list()[Number(abilitySelect.value)];
+  const held = heldPanel.read(ivs);
   return {
     primary: primary.name,
     secondary: secondary.name,
@@ -287,8 +163,8 @@ function currentSetup(primary: Pokemon, secondary: Pokemon): Setup {
     // The first ability is the default, so it is left out of the link.
     ability: choice && Number(abilitySelect.value) > 0 ? choice.name : "",
     passive: passiveToggle.checked,
-    primaryItems: readHeld(primaryItems, i => ivs[i] ?? 0),
-    secondaryItems: readHeld(secondaryItems, i => ivs[i] ?? 0),
+    primaryItems: held.primary,
+    secondaryItems: held.secondary,
     filters: panel.filters(),
   };
 }
@@ -341,17 +217,6 @@ function shareableLink(): string {
   return `${current.split("?")[0]}?${encodeSetup(currentSetup(...linkParts))}`;
 }
 
-function setHeld(group: HeldGroup, items: HeldItems): void {
-  group.soulDew.value = String(items.soulDew);
-  group.machoBrace.value = String(items.machoBrace);
-  group.vitamins.forEach((input, i) => {
-    input.value = String(items.vitamins[i] ?? 0);
-  });
-  group.sweetJuice.checked = items.sweetJuice;
-  group.foulJuice.checked = items.foulJuice;
-  group.oldGateau.checked = items.oldGateau;
-  group.eviolite.checked = items.eviolite;
-}
 
 /** Puts a link's setup into the page. Returns what the link asked for that this data does not have. */
 function applySetup(setup: SharedSetup): string[] {
@@ -373,9 +238,8 @@ function applySetup(setup: SharedSetup): string[] {
       if (input) input.value = String(value);
     });
     passiveToggle.checked = setup.passive ?? false;
-    setHeld(primaryItems, setup.primaryItems ?? emptyItems());
-    setHeld(secondaryItems, setup.secondaryItems ?? emptyItems());
-    clampVitamins();
+    heldPanel.set(setup.primaryItems ?? emptyItems(), setup.secondaryItems ?? emptyItems());
+    heldPanel.clampVitamins();
     unused.push(...panel.setFilters(setup.filters ?? defaultFilters()));
     // A first pass builds this secondary's ability list and shows the species items its Pokémon can use.
     render();
@@ -385,13 +249,7 @@ function applySetup(setup: SharedSetup): string[] {
       if (index < 0) unused.push(`ability "${setup.ability}"`);
       else abilitySelect.value = String(index);
     }
-    for (const [group, items, label] of [[primaryItems, setup.primaryItems, "primary"], [secondaryItems, setup.secondaryItems, "secondary"]] as const) {
-      for (const id of items?.species ?? []) {
-        const entry = group.species.get(id);
-        if (entry && !entry.row.hidden) entry.box.checked = true;
-        else unused.push(`${id} for the ${label} Pokémon`);
-      }
-    }
+    unused.push(...heldPanel.tickSpecies(setup.primaryItems, setup.secondaryItems));
   } finally {
     applying = false;
   }
@@ -460,7 +318,7 @@ async function init(): Promise<void> {
     input.oninput = render;
     input.onchange = () => {
       input.value = String(clampIv(Number(input.value)));
-      clampVitamins();
+      heldPanel.clampVitamins();
       render();
     };
   }
@@ -474,7 +332,7 @@ async function init(): Promise<void> {
     if (a < 0 || b < 0) return;
     primaryBox.setIndex(b);
     secondaryBox.setIndex(a);
-    swapHeldItems();
+    heldPanel.swap();
     render();
   };
   loadLink();
@@ -483,18 +341,6 @@ async function init(): Promise<void> {
 
 // Attach key blocking immediately, even if the data file fails to load.
 for (const input of [levelInput, ...ivInputs]) restrictToDigits(input);
-for (const { input, limit } of heldBoxes) {
-  restrictToDigits(input);
-  input.oninput = render;
-  input.onchange = () => {
-    input.value = String(clampCount(Number(input.value), limit()));
-    render();
-  };
-}
-for (const group of [primaryItems, secondaryItems]) {
-  for (const box of [group.sweetJuice, group.foulJuice, group.oldGateau, group.eviolite]) box.addEventListener("change", render);
-  for (const { box } of group.species.values()) box.addEventListener("change", render);
-}
 passiveToggle.addEventListener("change", render);
 abilitySelect.addEventListener("change", render);
 natureBox.setChoices(natureChoices, 0);

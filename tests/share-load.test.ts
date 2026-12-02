@@ -117,4 +117,21 @@ describe("partner filters and the link", () => {
     expect($("#share-note")?.textContent).toContain('partner ability "Any ability"');
     expect(location.search).not.toContain("ra=");
   });
+
+  it("names the Pokémon whose species item a link asked for but cannot be used", () => {
+    history.replaceState(null, "", "/?p=Ditto&s=Snorlax&pi=light-ball&si=thick-club,metal-powder");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    const note = $("#share-note")?.textContent ?? "";
+    expect(note).toContain("light-ball for the primary Pokémon");
+    expect(note).toContain("thick-club for the secondary Pokémon");
+    expect(note).toContain("metal-powder for the secondary Pokémon");
+    expect(note).not.toContain("metal-powder for the primary");
+  });
+
+  it("lists every species item, and who can use it, under the item boxes", () => {
+    const lines = [...document.querySelectorAll("#item-help-list li")].map(li => li.textContent ?? "");
+    expect(lines.some(line => line.startsWith("Light Ball") && line.includes("only for Pikachu"))).toBe(true);
+    expect(lines.some(line => line.startsWith("Thick Club") && line.includes("only for Cubone, Marowak, Alolan Marowak"))).toBe(true);
+    expect(lines.length).toBeGreaterThanOrEqual(6);
+  });
 });
