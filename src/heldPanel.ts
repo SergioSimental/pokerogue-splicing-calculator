@@ -100,7 +100,10 @@ export interface HeldPanel {
   read(ivs: number[]): { primary: HeldItems; secondary: HeldItems };
   /** Puts these items in the boxes (the species items are ticked separately, once they are shown). */
   set(primary: HeldItems, secondary: HeldItems): void;
-  /** Ticks the species items a link asked for. Returns the ones that cannot be used, to say so. */
+  /**
+   * Ticks the species items a link asked for. Returns the ones that cannot be used, to say so.
+   * Call this after `syncSpecies` has run (a `render()` does that): an item whose row is not shown yet counts as unusable.
+   */
   tickSpecies(primary: HeldItems | undefined, secondary: HeldItems | undefined): string[];
   /** Pulls both Pokémon's vitamin boxes down to the primary's IVs (after an IV is lowered or items are swapped in). */
   clampVitamins(): void;
