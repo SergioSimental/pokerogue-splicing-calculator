@@ -156,7 +156,11 @@ export function createHeldPanel(ivOf, onChange) {
             setHeld(primaryItems, primary);
             setHeld(secondaryItems, secondary);
         },
-        tickSpecies(primary, secondary) {
+        tickSpecies(primaryPokemon, secondaryPokemon, primary, secondary) {
+            if (primaryPokemon)
+                syncSpeciesItems(primaryItems, primaryPokemon);
+            if (secondaryPokemon)
+                syncSpeciesItems(secondaryItems, secondaryPokemon);
             const unused = [];
             for (const [group, items, label] of [[primaryItems, primary, "primary"], [secondaryItems, secondary, "secondary"]]) {
                 for (const id of items?.species ?? []) {

@@ -226,7 +226,7 @@ function applySetup(setup) {
             else
                 abilitySelect.value = String(index);
         }
-        unused.push(...heldPanel.tickSpecies(setup.primaryItems, setup.secondaryItems));
+        unused.push(...heldPanel.tickSpecies(dex[primaryBox.index], dex[secondaryBox.index], setup.primaryItems, setup.secondaryItems));
     }
     finally {
         applying = false;
