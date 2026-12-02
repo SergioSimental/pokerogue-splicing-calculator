@@ -101,10 +101,15 @@ export interface HeldPanel {
   /** Puts these items in the boxes (the species items are ticked separately, once they are shown). */
   set(primary: HeldItems, secondary: HeldItems): void;
   /**
-   * Ticks the species items a link asked for. Returns the ones that cannot be used, to say so.
-   * Call this after `syncSpecies` has run (a `render()` does that): an item whose row is not shown yet counts as unusable.
+   * Shows the species items the two Pokémon can use, then ticks the ones a link asked for. Returns the ones that
+   * cannot be used, to say so. It shows the rows itself, so it does not matter whether a `render()` came first.
    */
-  tickSpecies(primary: HeldItems | undefined, secondary: HeldItems | undefined): string[];
+  tickSpecies(
+    primaryPokemon: Pokemon | undefined,
+    secondaryPokemon: Pokemon | undefined,
+    primary: HeldItems | undefined,
+    secondary: HeldItems | undefined,
+  ): string[];
   /** Pulls both Pokémon's vitamin boxes down to the primary's IVs (after an IV is lowered or items are swapped in). */
   clampVitamins(): void;
   /** Moves each Pokémon's items to the other box set, so they stay with their Pokémon when the two are swapped. */
@@ -198,7 +203,9 @@ export function createHeldPanel(ivOf: (stat: number) => number, onChange: () => 
       setHeld(primaryItems, primary);
       setHeld(secondaryItems, secondary);
     },
-    tickSpecies(primary, secondary) {
+    tickSpecies(primaryPokemon, secondaryPokemon, primary, secondary) {
+      if (primaryPokemon) syncSpeciesItems(primaryItems, primaryPokemon);
+      if (secondaryPokemon) syncSpeciesItems(secondaryItems, secondaryPokemon);
       const unused: string[] = [];
       for (const [group, items, label] of [[primaryItems, primary, "primary"], [secondaryItems, secondary, "secondary"]] as const) {
         for (const id of items?.species ?? []) {

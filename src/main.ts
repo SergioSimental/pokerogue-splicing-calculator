@@ -249,7 +249,7 @@ function applySetup(setup: SharedSetup): string[] {
       if (index < 0) unused.push(`ability "${setup.ability}"`);
       else abilitySelect.value = String(index);
     }
-    unused.push(...heldPanel.tickSpecies(setup.primaryItems, setup.secondaryItems));
+    unused.push(...heldPanel.tickSpecies(dex[primaryBox.index], dex[secondaryBox.index], setup.primaryItems, setup.secondaryItems));
   } finally {
     applying = false;
   }
