@@ -1,17 +1,16 @@
 import { createAbilityPick } from "./abilityPick.js";
+import { renderCard } from "./card.js";
 import { Combobox, normalize, type Choice } from "./ui/combobox.js";
-import { abilityStatNote, activeAbilities, hasHpIsOne } from "./abilityStats.js";
+import { activeAbilities, hasHpIsOne } from "./abilityStats.js";
 import { clampIv, clampLevel, fuse, statAtLevel } from "./fuse.js";
-import { battleMultiplier, battleStat, fusedItemLines, mergeHeldItems } from "./heldItems.js";
+import { battleMultiplier, battleStat, mergeHeldItems } from "./heldItems.js";
 import { createHeldPanel } from "./heldPanel.js";
 import { fusedSpeciesName } from "./fusionName.js";
 import { NATURES, natureLabel, natureMultiplier } from "./natures.js";
 import { createPartnerPanel } from "./partnerPanel.js";
 import { decodeSetup, defaultFilters, emptyItems, encodeSetup, type Setup, type SharedSetup } from "./share.js";
-import { COLORS, el, fmt, h, marker, restrictToDigits } from "./dom.js";
+import { el, restrictToDigits } from "./dom.js";
 import { STAT_NAMES, type Pokemon } from "./types.js";
-
-const MAX_STAT = 255;
 
 let dex: Pokemon[] = [];
 
@@ -24,8 +23,6 @@ const abilitySelect = el<HTMLSelectElement>("ability");
 const ivInputs = STAT_NAMES.map((_, i) => el<HTMLInputElement>(`iv${i}`));
 const result = el<HTMLElement>("result");
 
-
-
 /**
  * The primary Pokémon's IV for a stat, which is the most vitamins either Pokémon's box takes for it: the fused
  * Pokémon keeps the primary's IVs, and the secondary's own IVs are not asked for.
@@ -34,16 +31,11 @@ const heldPanel = createHeldPanel(stat => clampIv(Number(ivInputs[stat]?.value))
 
 const natureChoices: Choice[] = NATURES.map(n => ({ label: natureLabel(n), text: normalize(natureLabel(n)) }));
 
-// A stat raised past the bar's scale (Old Gateau, Sweet Shuckle Juice) just fills the bar.
-const pct = (v: number) => `${Math.min(100, (v / MAX_STAT) * 100)}%`;
 
 // The ability list belongs to the secondary Pokémon, so it is rebuilt (and reset to the first
 // ability) only when the secondary Pokémon changes, not on every re-render.
 const ability = createAbilityPick(abilitySelect, () => secondaryBox.index);
 const panel = createPartnerPanel({ getDex: () => dex, secondaryBox, passiveToggle, ability, onChange: render });
-
-
-
 
 function render(): void {
   const primary = dex[primaryBox.index];
@@ -74,71 +66,11 @@ function render(): void {
   // Eviolite, species items and abilities like Huge Power change the stat only in battle, so they are worked out on top of it.
   const optional = { eviolite: held.eviolite, species: held.species, abilities: activeNames };
   const inBattle = atLevel.map((v, i) => battleStat(v, battleMultiplier(i, primary, secondary, optional)));
-  const boosted = inBattle.some((v, i) => v !== atLevel[i]);
 
-  const rows = STAT_NAMES.map((name, i) => {
-    const p = primary.stats[i] ?? 0, s = secondary.stats[i] ?? 0, v = f.stats[i] ?? 0;
-    const fill = h("div", "fill");
-    fill.style.setProperty("--pos", pct(v));
-    const track = h("div", "track");
-    track.append(fill, marker("tick p", `${primary.name}: ${p}`, pct(p)), marker("tick s", `${secondary.name}: ${s}`, pct(s)));
-    const row = h("div", "stat");
-    const value = h("span", "lvl", fmt(atLevel[i] ?? 0));
-    if (inBattle[i] !== atLevel[i]) {
-      const battle = h("span", "battle", `\u2192 ${fmt(inBattle[i] ?? 0)}`);
-      battle.title = "Value in battle with Eviolite, a species item or an ability like Huge Power";
-      value.append(battle);
-    }
-    row.append(h("span", undefined, name), track, value);
-    return row;
+  renderCard(result, {
+    fusedName, primary, secondary, fused: f, level, atLevel, inBattle, ability: chosenAbility, activeNames,
+    passiveShown: passiveToggle.checked, primaryHeld, secondaryHeld, held, ivs,
   });
-
-  const types = h("div", "types");
-  for (const t of f.types) {
-    const chip = h("span", "type", t);
-    chip.style.background = COLORS[t];
-    types.append(chip);
-  }
-  const abilityLine = h("div", "ability");
-  abilityLine.append(h("b", undefined, "Ability: "), chosenAbility?.label ?? "None");
-  const passiveLine = h("div", "passive");
-  passiveLine.append(h("b", undefined, "Passive: "), primary.passive);
-  // Abilities that change a stat on their own say so (and a passive that repeats the ability does not count twice).
-  const noted: [HTMLElement, string | undefined][] = [
-    [abilityLine, chosenAbility?.name],
-    [passiveLine, primary.passive === chosenAbility?.name ? undefined : primary.passive],
-  ];
-  for (const [line, name] of noted) {
-    const note = name !== undefined && activeNames.includes(name) ? abilityStatNote(name) : undefined;
-    if (note) line.append(h("span", "ability-note", ` (${note})`));
-  }
-  const abilities = h("div", "abilities");
-  abilities.append(abilityLine, ...(passiveToggle.checked ? [passiveLine] : []));
-  // What the fused Pokémon holds once both Pokémon's items are combined.
-  const heldLines = fusedItemLines(primaryHeld, secondaryHeld, held, ivs);
-  const holding = h("div", "holding");
-  holding.append(h("b", undefined, "Holds after fusing: "), heldLines.join("; "));
-  const labels = h("div", "stat labels");
-  labels.append(h("span"), h("span"), h("span", "lvl", `Lv ${fmt(level)}`));
-  const legend = h("div", "legend");
-  legend.append("Markers show the ", h("b", undefined, "primary"), " and ", h("b", undefined, "secondary"), " values.");
-  if (boosted) legend.append(" An arrow shows the in-battle value with Eviolite, a species item or an ability like Huge Power.");
-  const totalAtLevel = atLevel.reduce((x, y) => x + y, 0);
-  const totalInBattle = inBattle.reduce((x, y) => x + y, 0);
-  const total = `Total at Lv ${fmt(level)}: ${fmt(totalAtLevel)}${boosted ? ` (${fmt(totalInBattle)} in battle)` : ""}`;
-
-  // Everything below is set with textContent, so Pokémon names are never parsed as HTML.
-  result.replaceChildren(
-    h("h2", undefined, fusedName),
-    h("div", "parents", `${primary.name} + ${secondary.name}`),
-    types,
-    abilities,
-    ...(heldLines.length > 0 ? [holding] : []),
-    labels,
-    ...rows,
-    h("div", "total", total),
-    legend,
-  );
   panel.render(primary, level, ivs, held, natureBox.index);
   writeLink(primary, secondary);
 }
