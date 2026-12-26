@@ -876,7 +876,7 @@ describe("abilities that change a stat by themselves", () => {
   it("Wonder Guard (the hidden ability) leaves HP at 1, whatever else raises it", () => {
     choose("2");
     expect(shown()).toEqual([1, 70, 70, 70, 70, 70]);
-    expect(abilityText()).toBe("Ability: Wonder Guard (Hidden) (max HP is 1)");
+    expect(abilityText()).toBe("Ability: Wonder Guard (Hidden) (only super-effective attacks hit; max HP is 1)");
     setNumber("macho-brace", "50");
     setNumber("vitamin0", "31");
     expect(shown()[0]).toBe(1);
@@ -906,7 +906,7 @@ describe("abilities that change a stat by themselves", () => {
     expect(shown()[0]).toBe(125);
     tick("passive-unlocked");
     expect(shown()[0]).toBe(1);
-    expect(passiveText()).toBe("Passive: Wonder Guard (max HP is 1)");
+    expect(passiveText()).toBe("Passive: Wonder Guard (only super-effective attacks hit; max HP is 1)");
   });
 
   it("says nothing extra for an ability that does not change a stat", () => {

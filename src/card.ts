@@ -1,12 +1,20 @@
+import { abilityDefenceNote } from "./abilityDefence.js";
 import { abilityStatNote } from "./abilityStats.js";
 import type { AbilityChoice } from "./abilities.js";
 import { COLORS, fmt, h, marker } from "./dom.js";
 import type { fuse } from "./fuse.js";
 import { fusedItemLines, type mergeHeldItems, type HeldItems } from "./heldItems.js";
+import { defensiveMatchups } from "./typeChart.js";
 import { STAT_NAMES, type Pokemon } from "./types.js";
 
 /** The widest stat the bars are drawn for. */
 const MAX_STAT = 255;
+
+/** The row label for each damage multiplier. Rows appear worst first: weak to, resistant to, immune to, normal. */
+const MATCHUP_LABELS: Record<number, string> = {
+  4: "Weak to (4\u00d7)", 2: "Weak to (2\u00d7)", 0.5: "Resistant to (\u00bd\u00d7)", 0.25: "Resistant to (\u00bc\u00d7)",
+  0: "Immune to (0\u00d7)", 1: "Damaged normally by (1\u00d7)",
+};
 
 // A stat raised past the bar's scale (Old Gateau, Sweet Shuckle Juice) just fills the bar.
 const pct = (v: number) => `${Math.min(100, (v / MAX_STAT) * 100)}%`;
@@ -64,18 +72,32 @@ export function renderCard(target: HTMLElement, data: CardData): void {
     chip.style.background = COLORS[t];
     types.append(chip);
   }
+  // Defensive matchups from the type chart: which attacking types do what to this type pair.
+  const matchups = h("div", "matchups");
+  matchups.title = "Damage taken from each attacking type, by the type chart alone (abilities like Levitate are noted next to the ability, not counted here)";
+  for (const group of defensiveMatchups(f.types)) {
+    const line = h("div", "matchup");
+    line.append(h("b", undefined, `${MATCHUP_LABELS[group.multiplier] ?? `${group.multiplier}\u00d7`}:`));
+    for (const t of group.types) {
+      const chip = h("span", "type", t);
+      chip.style.background = COLORS[t];
+      line.append(chip);
+    }
+    matchups.append(line);
+  }
   const abilityLine = h("div", "ability");
   abilityLine.append(h("b", undefined, "Ability: "), chosenAbility?.label ?? "None");
   const passiveLine = h("div", "passive");
   passiveLine.append(h("b", undefined, "Passive: "), primary.passive);
-  // Abilities that change a stat on their own say so (and a passive that repeats the ability does not count twice).
+  // Abilities that change a stat on their own, or resist or ignore some attacks, say so (and a passive that repeats the ability does not count twice).
   const noted: [HTMLElement, string | undefined][] = [
     [abilityLine, chosenAbility?.name],
     [passiveLine, primary.passive === chosenAbility?.name ? undefined : primary.passive],
   ];
   for (const [line, name] of noted) {
-    const note = name !== undefined && activeNames.includes(name) ? abilityStatNote(name) : undefined;
-    if (note) line.append(h("span", "ability-note", ` (${note})`));
+    if (name === undefined || !activeNames.includes(name)) continue;
+    const notes = [abilityDefenceNote(name), abilityStatNote(name)].filter((note) => note !== undefined);
+    if (notes.length > 0) line.append(h("span", "ability-note", ` (${notes.join("; ")})`));
   }
   const abilities = h("div", "abilities");
   abilities.append(abilityLine, ...(passiveShown ? [passiveLine] : []));
@@ -98,6 +120,7 @@ export function renderCard(target: HTMLElement, data: CardData): void {
     h("div", "parents", `${primary.name} + ${secondary.name}`),
     types,
     abilities,
+    matchups,
     ...(heldLines.length > 0 ? [holding] : []),
     labels,
     ...rows,

@@ -23,7 +23,7 @@ const data = (over: Partial<CardData> = {}): CardData => {
   return {
     fusedName: "Snorlarill", primary: azumarill, secondary: snorlax, fused, level: 50,
     atLevel: [...fused.stats], inBattle: [...fused.stats],
-    ability: { name: "Thick Fat", hidden: false, label: "Thick Fat" }, activeNames: ["Thick Fat"], passiveShown: false,
+    ability: { name: "Limber", hidden: false, label: "Limber" }, activeNames: ["Limber"], passiveShown: false,
     primaryHeld: emptyItems(), secondaryHeld: emptyItems(), held, ivs, ...over,
   };
 };
@@ -117,11 +117,11 @@ describe("renderCard", () => {
 
   it("notes a stat-changing ability only while it is active, and not twice when the passive repeats the ability", () => {
     // Huge Power is the passive here and it is active.
-    renderCard(target, data({ passiveShown: true, activeNames: ["Thick Fat", "Huge Power"] }));
+    renderCard(target, data({ passiveShown: true, activeNames: ["Limber", "Huge Power"] }));
     expect(text(".passive .ability-note")).toBe(" (Atk ×2 in battle)");
     expect(target.querySelector(".ability .ability-note")).toBeNull();
     // The same ability named in the list but not active (the passive is locked): no note.
-    renderCard(target, data({ passiveShown: true, activeNames: ["Thick Fat"] }));
+    renderCard(target, data({ passiveShown: true, activeNames: ["Limber"] }));
     expect(target.querySelector(".ability-note")).toBeNull();
     // The ability and the passive are the same: the note is on the ability only.
     const same = mon("Azumarill", [100, 50, 80, 60, 80, 50], ["Water"], "Huge Power");
@@ -162,5 +162,74 @@ describe("renderCard", () => {
     renderCard(target, data());
     renderCard(target, data());
     expect(target.querySelectorAll("h2")).toHaveLength(1);
+  });
+});
+
+describe("renderCard: defensive matchups", () => {
+  const rowsOf = (target: HTMLElement) =>
+    [...target.querySelectorAll(".matchup")].map((l) => [l.querySelector("b")?.textContent, [...l.querySelectorAll(".type")].map((c) => c.textContent)]);
+
+  it("lists what hits the fused type pair in one row per multiplier, worst first", () => {
+    const target = document.createElement("div");
+    // Azumarill + Snorlax is Water/Normal.
+    renderCard(target, data());
+    expect(rowsOf(target)).toEqual([
+      ["Weak to (2\u00d7):", ["Electric", "Grass", "Fighting"]],
+      ["Resistant to (\u00bd\u00d7):", ["Fire", "Water", "Ice", "Steel"]],
+      ["Immune to (0\u00d7):", ["Ghost"]],
+      ["Damaged normally by (1\u00d7):", ["Normal", "Poison", "Ground", "Flying", "Psychic", "Bug", "Rock", "Dragon", "Dark", "Fairy"]],
+    ]);
+  });
+
+  it("gives 4\u00d7 and \u00bc\u00d7 their own rows and leaves out a multiplier nothing has", () => {
+    const target = document.createElement("div");
+    const charizard = mon("Charizard", [78, 84, 78, 109, 85, 100], ["Fire", "Flying"]);
+    // Fire/Flying: Rock 4x, Bug and Grass a quarter, Ground no damage.
+    renderCard(target, data({ fused: fuse(charizard, charizard) }));
+    const rows = rowsOf(target);
+    expect(rows[0]).toEqual(["Weak to (4\u00d7):", ["Rock"]]);
+    expect(rows.find((r) => r[0] === "Resistant to (\u00bc\u00d7):")?.[1]).toEqual(["Grass", "Bug"]);
+    expect(rows.find((r) => r[0] === "Immune to (0\u00d7):")?.[1]).toEqual(["Ground"]);
+
+    // Fire/Rock has no immunity, so that row is not drawn.
+    const rock = mon("Onix", [35, 45, 160, 30, 45, 70], ["Rock"]);
+    renderCard(target, data({ fused: fuse(mon("Charmeleon", [58, 64, 58, 80, 65, 80], ["Fire"]), rock) }));
+    expect(rowsOf(target).map((r) => r[0])).not.toContain("Immune to (0\u00d7):");
+  });
+
+  it("puts the ability and passive between the types and the matchups", () => {
+    const target = document.createElement("div");
+    renderCard(target, data({ passiveShown: true }));
+    const order = [...target.children].map((e) => e.className).filter((c) => ["types", "abilities", "matchups"].includes(c));
+    expect(order).toEqual(["types", "abilities", "matchups"]);
+    expect(target.querySelector(".abilities .passive")).not.toBeNull();
+  });
+});
+
+describe("renderCard: abilities that resist or ignore attacks", () => {
+  const withAbility = (name: string, over: Partial<CardData> = {}) => {
+    renderCard(target, data({ ability: { name, hidden: false, label: name }, activeNames: [name], ...over }));
+  };
+
+  it("says next to the ability what it is immune to, and leaves the matchup rows on the type chart alone", () => {
+    withAbility("Limber");
+    const rows = [...target.querySelectorAll(".matchup")].map((r) => r.textContent);
+    expect(target.querySelector(".ability-note")).toBeNull();
+    withAbility("Levitate");
+    expect(text(".ability")).toBe("Ability: Levitate (immune to Ground)");
+    expect([...target.querySelectorAll(".matchup")].map((r) => r.textContent)).toEqual(rows);
+  });
+
+  it("notes the passive only once it is active", () => {
+    const primary = { ...azumarill, passive: "Thick Fat" };
+    withAbility("Limber", { primary, passiveShown: true });
+    expect(text(".passive")).toBe("Passive: Thick Fat");
+    withAbility("Limber", { primary, passiveShown: true, activeNames: ["Limber", "Thick Fat"] });
+    expect(text(".passive")).toBe("Passive: Thick Fat (\u00bd\u00d7 damage from Fire and Ice)");
+  });
+
+  it("joins the two notes of an ability that also changes a stat", () => {
+    withAbility("Wonder Guard");
+    expect(text(".ability")).toBe("Ability: Wonder Guard (only super-effective attacks hit; max HP is 1)");
   });
 });
