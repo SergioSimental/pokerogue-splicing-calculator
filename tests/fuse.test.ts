@@ -45,6 +45,19 @@ describe("fuse: types", () => {
     expect(fuse(oddish, tangela).types).toEqual(["Grass", "Poison"]);
   });
 
+  it("uses the secondary Pokémon's first type when its second type matches the primary type", () => {
+    // Charizard + Houndoom is Fire/Dark in the game (not Fire/Flying).
+    const charizard = mon("Charizard", ["Fire", "Flying"]);
+    const houndoom = mon("Houndoom", ["Dark", "Fire"]);
+    expect(fuse(charizard, houndoom).types).toEqual(["Fire", "Dark"]);
+    expect(fuse(houndoom, charizard).types).toEqual(["Dark", "Flying"]);
+    expect(fuse(mon("Bulbasaur", ["Grass", "Poison"]), mon("Paras", ["Bug", "Grass"])).types).toEqual(["Grass", "Bug"]);
+  });
+
+  it("falls back to the primary Pokémon's second type only when both of the secondary's types match the primary type", () => {
+    expect(fuse(mon("A", ["Fire", "Flying"]), mon("B", ["Fire"])).types).toEqual(["Fire", "Flying"]);
+  });
+
   it("returns a single type when both Pokémon are the same single type", () => {
     expect(fuse(mon("A", ["Water"]), mon("B", ["Water"])).types).toEqual(["Water"]);
   });
