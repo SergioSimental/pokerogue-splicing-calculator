@@ -46,14 +46,17 @@ export function adjustedBaseStats(base: Stats, items: BaseStatItems = {}): Stats
  * - Each base stat is the average of the primary and secondary Pokémon, rounded up. Shuckle Juice and Old Gateau
  *   change the primary Pokémon's own base stats first, before they are averaged (the secondary's are untouched).
  * - Primary type is the primary Pokémon's primary type.
- * - Secondary type is the secondary Pokémon's secondary type (or its primary if it has none),
- *   falling back to the primary Pokémon's secondary type when it would duplicate the primary type.
+ * - Secondary type follows the game's Pokemon.getBaseTypes: the secondary Pokémon's second type if it has one that
+ *   differs from the primary type; otherwise its first type if that differs; otherwise the primary Pokémon's own
+ *   second type (if any).
  */
 export function fuse(primary: Pokemon, secondary: Pokemon, baseItems: BaseStatItems = {}): Fusion {
   const stats = adjustedBaseStats(primary.stats, baseItems).map((v, i) => Math.ceil((v + (secondary.stats[i] ?? 0)) / 2)) as Stats;
   const primaryType = primary.types[0];
-  let secondaryType: PokemonType | undefined = secondary.types[1] ?? secondary.types[0];
-  if (secondaryType === primaryType) secondaryType = primary.types[1];
+  let secondaryType: PokemonType | undefined = primary.types[1];
+  const [fusionType1, fusionType2] = secondary.types;
+  if (fusionType2 !== undefined && fusionType2 !== primaryType) secondaryType = fusionType2;
+  else if (fusionType1 !== primaryType) secondaryType = fusionType1;
   const types: PokemonType[] = secondaryType ? [primaryType, secondaryType] : [primaryType];
   return { stats, types };
 }

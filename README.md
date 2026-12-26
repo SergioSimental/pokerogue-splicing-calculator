@@ -24,7 +24,7 @@ The compiled `dist/` folder is committed, so no CI is needed. Run `npm run build
 Implemented in `fuse()` in `src/fuse.ts`:
 - Each base stat = average of the primary and secondary Pokémon, rounded up.
 - Primary type = primary Pokémon's primary type.
-- Secondary type = secondary Pokémon's secondary type (or its primary type if it has none), skipping duplicates.
+- Secondary type = secondary Pokémon's second type, unless that equals the primary type; then its first type, unless that also equals the primary type; then the primary Pokémon's own second type (as in the game's `getBaseTypes`).
 
 These rules are from memory of the game's behavior. Please verify against the current game and open an issue or PR if they differ.
 
