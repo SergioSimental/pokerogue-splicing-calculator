@@ -17,6 +17,9 @@ button{cursor:pointer;font-size:1.2rem}
 #result{margin-top:1.5rem;background:var(--card);border:2px solid var(--line);border-radius:6px;padding:1.25rem}
 #result h2{margin:0;font-size:1.6rem}
 .types{margin:.5rem 0 1rem;display:flex;gap:.4rem}
+.matchups{margin:0 0 1rem;display:grid;gap:.6rem;font-size:var(--fs)}
+.matchup{display:flex;flex-wrap:wrap;gap:.4rem}
+.matchup b{flex-basis:100%}
 .type{padding:.1rem .7rem;border-radius:99px;color:#fff;font-weight:600;font-size:var(--fs)}
 .stat{display:grid;grid-template-columns:3.2rem 1fr 4.8rem;gap:.5rem;align-items:center;margin:.35rem 0}
 .track{position:relative;height:14px;background:var(--line);border-radius:3px}

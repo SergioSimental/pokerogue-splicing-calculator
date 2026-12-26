@@ -25,6 +25,7 @@ Implemented in `fuse()` in `src/fuse.ts`:
 - Each base stat = average of the primary and secondary Pokémon, rounded up.
 - Primary type = primary Pokémon's primary type.
 - Secondary type = secondary Pokémon's second type, unless that equals the primary type; then its first type, unless that also equals the primary type; then the primary Pokémon's own second type (as in the game's `getBaseTypes`).
+- Defensive matchups come from the game's type chart (`src/typeChart.ts`, from `getTypeDamageMultiplier`): the two types' multipliers multiply, so a pair can take ×4, ×2, ×½, ×¼ or nothing. Abilities are not counted in it; one that makes the Pokémon resist or ignore some attacks says so next to its name (Levitate: immune to Ground), from the list in `src/abilityDefence.ts`.
 
 These rules are from memory of the game's behavior. Please verify against the current game and open an issue or PR if they differ.
 
