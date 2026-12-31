@@ -50,3 +50,14 @@ describe("module structure", () => {
     for (const name of graph.keys()) visit(name, []);
   });
 });
+
+describe("narrow screens", () => {
+  it("draws the stat labels that the partner list writes, so the table can become cards instead of scrolling sideways", () => {
+    // The panel puts a data-label on each stat cell only for this layout. The rules were once removed by accident.
+    const css = readFileSync(resolve(SRC, "../style.css"), "utf8");
+    const narrow = css.slice(css.indexOf("@media(max-width:700px)"));
+    expect(css).toContain("@media(max-width:700px)");
+    expect(narrow).toMatch(/table\.partners tr\.prow\{display:grid/);
+    expect(narrow).toContain("content:attr(data-label)");
+  });
+});
