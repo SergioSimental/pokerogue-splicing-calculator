@@ -166,3 +166,17 @@ html{scroll-behavior:smooth}
   table.partners td[data-label]::before{content:attr(data-label);display:block;font-size:.72rem;font-weight:400;opacity:.7}
   .abilityfilter .combo{width:min(100%,16rem)}
 }
+
+/* The moves list: as many columns as fit, one on a phone. */
+#moves{margin-top:1.5rem;scroll-margin-top:1rem;border-top:2px solid var(--line);padding-top:1rem}
+#moves>summary{cursor:pointer;font-weight:800;font-size:1.25rem}
+.movegroup h3{margin:1.2rem 0 0}
+.movegroup h4{margin:.8rem 0 .3rem}
+#moves .hint{opacity:.8;font-size:var(--fs-sm);margin:.2rem 0 .5rem}
+.movelist{list-style:none;margin:0;padding:0;columns:15rem;column-gap:1.5rem}
+.movelist.tms{columns:9rem}
+.movelist li{break-inside:avoid;padding:.2rem 0;border-bottom:1px solid rgba(128,128,128,.25)}
+.mlevel{display:inline-block;min-width:3.2rem;opacity:.8}
+.mname{font-weight:600}
+.from{font-size:var(--fs-sm);opacity:.9}
+#moves .primary{color:var(--primary)}#moves .secondary{color:var(--secondary)}
