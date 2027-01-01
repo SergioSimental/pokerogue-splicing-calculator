@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLearnsets, readMoveLists } from "../scripts/learnsets.mjs";
+import { createLearnsets, readEggMoves, readMoveLists } from "../scripts/learnsets.mjs";
 
 const block = (over: Partial<Record<"evolutions" | "level" | "tms" | "forms" | "extra", string>> = {}) => `
     ${over.forms ?? ""}
@@ -64,5 +64,34 @@ describe("createLearnsets", () => {
     expect(get("A")).toEqual({ level: [[1, "TACKLE"], [2, "LEAF"]], tms: ["SEED"] });
     expect(get("A", "sandy")).toEqual({ level: [[1, "TACKLE"], [2, "SAND"]], tms: ["DIG"] });
     expect(get("A", "nope")).toEqual(get("A"));
+  });
+});
+
+describe("egg moves", () => {
+  const file = `
+    export const speciesEggMoves = {
+      [SpeciesId.A]: [MoveId.ONE, MoveId.TWO, MoveId.THREE, MoveId.RARE],
+      // [SpeciesId.OLD]: [MoveId.X],
+      [SpeciesId.D]: [
+        MoveId.DIG, MoveId.FLY, MoveId.CUT, MoveId.SURF,
+      ],
+    } as const satisfies Record<Exclude<StarterSpeciesId, SpeciesId.PIKACHU>, [MoveId, MoveId]>;`;
+
+  it("reads each starter's four moves in order, so the rare one stays last", () => {
+    expect([...readEggMoves(file)]).toEqual([["A", ["ONE", "TWO", "THREE", "RARE"]], ["D", ["DIG", "FLY", "CUT", "SURF"]]]);
+  });
+
+  it("stops with a clear error when the format changes", () => {
+    expect(() => readEggMoves("export const moved = {};")).toThrow(/every starter's egg moves/);
+    expect(() => readEggMoves("[SpeciesId.A]: eggMoves(1), [SpeciesId.B]: [MoveId.X]")).toThrow(/every starter's egg moves/);
+    expect(() => readEggMoves("[SpeciesId.A]: [MoveId.ONE]")).toThrow(/A: expected 4 egg moves, found 1/);
+  });
+
+  it("gives every later evolution the egg moves of its starter", () => {
+    const blocks = { A: block({ evolutions: evolution("B") }), B: block({ evolutions: evolution("C") }), C: block(), E: block() };
+    const get = createLearnsets(new Map(Object.entries(blocks).map(([id, text]) => [id, readMoveLists(text, id)])), readEggMoves(file));
+    expect(get("C").egg).toEqual({ from: "A", moves: ["ONE", "TWO", "THREE", "RARE"] });
+    expect(get("A").egg).toEqual(get("C").egg);
+    expect(get("E").egg).toBeUndefined();
   });
 });

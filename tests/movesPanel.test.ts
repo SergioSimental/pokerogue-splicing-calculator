@@ -7,8 +7,9 @@ const HOSTILE = `<img src=x onerror="alert(1)">`;
 const data: MoveData = {
   moves: ["Bite", "Dig", "Ember", "Fly", HOSTILE],
   learnsets: {
-    One: { level: [[0, 3], [5, 2], [60, 4]], tms: [1] },
+    One: { level: [[0, 3], [5, 2], [60, 4]], tms: [1], egg: { from: "Baby", moves: [0, 1, 2, 3] } },
     Two: { level: [[5, 2], [30, 0]], tms: [1, 3] },
+    Baby: "One",
     Ditto: { level: [[1, 0]], tms: [] },
   },
 };
@@ -46,11 +47,23 @@ describe("moves panel", () => {
   it("splits the level moves at the fused Pokémon's level and says where each comes from", async () => {
     createMovesPanel().show(target);
     await open();
-    expect(headings()).toEqual(["Learned after Lv 30", "Learned by Lv 30", "From a Memory Mushroom at any level", "TMs (2)", "Both Pokémon (1)", "Only from Two (1)"]);
+    expect(headings()).toEqual(["Learned after Lv 30", "Learned by Lv 30", "From a Memory Mushroom at any level", "Egg moves (from One only)", "TMs (2)", "Both Pokémon (1)", "Only from Two (1)"]);
     expect(items(0)).toEqual([`Lv 60 ${HOSTILE} One`]);
     expect(items(1)).toEqual(["Lv 5 Ember Both", "Lv 30 Bite Two"]);
     expect(items(2)).toEqual(["Fly (on evolving) One"]);
+    expect(items(3)).toEqual(["Bite", "Dig", "Ember", "Fly (rare)"]);
     expect(section().querySelector("img")).toBeNull();
+  });
+
+  it("names the starter the run has to begin with, unless it is the primary itself", async () => {
+    const panel = createMovesPanel();
+    panel.show(target);
+    await open();
+    expect(section().textContent).toContain("if One started the run with you as Baby and you have");
+    panel.show({ ...target, primary: "Baby" });
+    expect(section().textContent).toContain("if Baby started the run with you and you have");
+    panel.show({ ...target, primary: "Two", secondary: "One" });
+    expect(headings().some(t => t?.startsWith("Egg moves"))).toBe(false);
   });
 
   it("follows a new pair or level while open, and catches up when opened later", async () => {
@@ -82,7 +95,7 @@ describe("moves panel", () => {
     document.getElementById("moves-link")?.click();
     expect(section().open).toBe(true);
     await settle();
-    expect(headings()).toHaveLength(6);
+    expect(headings()).toHaveLength(7);
     expect(section().scrollIntoView).toHaveBeenCalledTimes(1);
   });
 });

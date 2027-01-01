@@ -5,8 +5,8 @@
  * Reads src/data/balance/species/generation-NN.ts from the upstream repo,
  * pulls out each species' types, base stats, regular and hidden abilities and passive
  * ability (plus alternate forms whose types, stats or passive differ from the base
- * species), and writes the result. The moves each entry learns by level and by TM go in a
- * second file, which the page only downloads when someone opens the moves list.
+ * species), and writes the result. The moves each entry learns by level, by TM and from eggs
+ * (src/data/balance/moves/egg-moves.ts) go in a second file, which the page only downloads when someone opens the moves list.
  * Ability and move display names come from PokeRogue's English locale file.
  *
  * Usage:   node scripts/update-data.mjs
@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { readAbilities } from "./abilities-parser.mjs";
 import { hasEvolutions } from "./evolutions.mjs";
 import { formName, isMaxForm, isMegaForm, resolveFormKey } from "./form-names.mjs";
-import { createLearnsets, readMoveLists } from "./learnsets.mjs";
+import { createLearnsets, readEggMoves, readMoveLists } from "./learnsets.mjs";
 
 // Some networks reset Node's IPv6 connections to GitHub (ECONNRESET) while IPv4 works fine.
 // Same effect as running node with --dns-result-order=ipv4first --no-network-family-autoselection.
@@ -33,6 +33,7 @@ net.setDefaultAutoSelectFamily(false);
 const REPO = "pagefaultgames/pokerogue";
 const REF = process.env.POKEROGUE_REF || "main";
 const BASE_URL = `https://raw.githubusercontent.com/${REPO}/${REF}/src/data/balance/species`;
+const EGG_MOVES_URL = `https://raw.githubusercontent.com/${REPO}/${REF}/src/data/balance/moves/egg-moves.ts`;
 const OUTPUT = fileURLToPath(new URL("../data/pokemon.json", import.meta.url));
 const MOVES_OUTPUT = fileURLToPath(new URL("../data/moves.json", import.meta.url));
 const LOCALE_BASE = `https://raw.githubusercontent.com/pagefaultgames/pokerogue-locales/${process.env.POKEROGUE_LOCALE_REF || "main"}/en`;
@@ -50,6 +51,7 @@ const MIN_TWO_REGULAR_SHARE = 0.15;
 const MIN_CAN_EVOLVE_SHARE = 0.2; // about 45% of entries can still evolve today
 // Every Pokémon learns something by level, and nearly all of them can use TMs (Ditto and a few others cannot).
 const MIN_TM_SHARE = 0.9;
+const MIN_EGG_SHARE = 0.95; // every one of them has egg moves today
 const MIN_MOVES = 500; // different moves in use; about 770 today
 
 const TYPES = new Set([
@@ -285,18 +287,20 @@ function buildDataset(generations, abilityNames, speciesNames, formTemplates) {
 
 /**
  * The moves each entry can learn: `moves` lists every move name once, in alphabetical order, and `learnsets` gives each
- * entry's level moves ([level, move number]; level 0 is "on evolving", -1 is "only from a move relearner") and TMs.
+ * entry's level moves ([level, move number]; level 0 is "on evolving", -1 is "only from a move relearner"), TMs, and egg
+ * moves with the starter they belong to (the last egg move is the rare one).
  * An entry that learns exactly what an earlier entry of its species does just gives that entry's name.
  */
-function buildMoves(generations, sources, moveLocale) {
+function buildMoves(generations, sources, eggMoves, moveLocale) {
   const lists = new Map(generations.flatMap(parseGeneration).map(({ id, segment }) => [id, readMoveLists(segment, id)]));
-  const learnsetOf = createLearnsets(lists);
+  const learnsetOf = createLearnsets(lists, eggMoves);
+  const nameOfSpecies = new Map(sources.filter(s => s.form === undefined).map(s => [s.id, s.name]));
   const found = sources.map(({ name, id, form }) => ({ name, id, ...learnsetOf(id, form) }));
 
   const generatedNames = [];
   const names = new Map();
-  for (const { level, tms } of found) {
-    for (const move of [...level.map(m => m[1]), ...tms]) {
+  for (const { level, tms, egg } of found) {
+    for (const move of [...level.map(m => m[1]), ...tms, ...(egg?.moves ?? [])]) {
       if (names.has(move)) continue;
       const official = moveLocale[camelCase(move)]?.name;
       if (typeof official !== "string" || official.trim() === "") generatedNames.push(move);
@@ -312,8 +316,9 @@ function buildMoves(generations, sources, moveLocale) {
 
   const learnsets = {};
   const firstWith = new Map();
-  for (const { name, id, level, tms } of found) {
+  for (const { name, id, level, tms, egg } of found) {
     const learnset = { level: level.map(([l, move]) => [l, number(move)]), tms: tms.map(number).sort((a, b) => a - b) };
+    if (egg) learnset.egg = { from: nameOfSpecies.get(egg.from), moves: egg.moves.map(number) };
     const key = `${id} ${JSON.stringify(learnset)}`;
     learnsets[name] = firstWith.get(key) ?? learnset;
     if (!firstWith.has(key)) firstWith.set(key, name);
@@ -324,13 +329,16 @@ function buildMoves(generations, sources, moveLocale) {
 function validateMoves({ moves, learnsets }, data) {
   if (moves.length < MIN_MOVES) throw new Error(`Only ${moves.length} moves found (expected at least ${MIN_MOVES}). Upstream file layout probably changed.`);
   let withTms = 0;
+  let withEgg = 0;
   for (const { name } of data) {
     const entry = learnsets[name];
     const learnset = typeof entry === "string" ? learnsets[entry] : entry;
     if (!learnset?.level?.length) throw new Error(`${name}: learns no moves by level`);
     if (learnset.tms.length > 0) withTms++;
+    if (learnset.egg) withEgg++;
   }
   if (withTms / data.length < MIN_TM_SHARE) throw new Error("Too few entries can use TMs. The tms format upstream probably changed.");
+  if (withEgg / data.length < MIN_EGG_SHARE) throw new Error("Too few entries have egg moves. The egg move file upstream probably changed.");
 }
 
 function validate(data) {
@@ -416,7 +424,9 @@ async function main() {
     await loadRequiredLocale(FORM_LOCALE_URL, "the form name locale file"),
   );
   validate(data);
-  const moves = buildMoves(generations, sources, await loadRequiredLocale(MOVE_LOCALE_URL, "the move name locale file"));
+  const eggText = await fetchText(EGG_MOVES_URL);
+  if (eggText === null) throw new Error(`Could not find ${EGG_MOVES_URL}. Did the upstream file layout change?`);
+  const moves = buildMoves(generations, sources, readEggMoves(eggText), await loadRequiredLocale(MOVE_LOCALE_URL, "the move name locale file"));
   validateMoves(moves, data);
 
   // Both files are checked before either is written, so they always belong together.

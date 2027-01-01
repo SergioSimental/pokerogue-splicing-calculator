@@ -2,7 +2,8 @@
  * Works out which moves each species or form can learn, from its block in PokeRogue's species files.
  * It follows the game's own lookups (getLevelMoves, getTms and getFormKey in src/data/species-data-registry.ts):
  *  - level moves are the species' list plus the form's own list;
- *  - TMs are the species' list plus the form's own list plus everything its earlier evolutions can use.
+ *  - TMs are the species' list plus the form's own list plus everything its earlier evolutions can use;
+ *  - egg moves belong to the starter at the bottom of the evolution line (getUnlockedEggMoves in src/field/pokemon.ts).
  * Kept in its own file (no side effects) so tests can import it without running the update script.
  */
 import { resolveFormKey } from "./form-names.mjs";
@@ -90,11 +91,21 @@ export function readMoveLists(rawSegment, id) {
   };
 }
 
+/** Reads src/data/balance/moves/egg-moves.ts into a Map from starter to its four egg moves (the last one is the rare one). */
+export function readEggMoves(rawText) {
+  const text = stripComments(rawText);
+  const found = [...text.matchAll(/\[SpeciesId\.(\w+)\]:\s*\[([^\]]*)\]/g)].map(([, id, list]) => [id, readTms(list)]);
+  if (found.length === 0 || found.length !== (text.match(/\[SpeciesId\./g) ?? []).length) throw new Error("Could not read every starter's egg moves. Did the upstream format change?");
+  for (const [id, moves] of found) if (moves.length !== 4) throw new Error(`${id}: expected 4 egg moves, found ${moves.length}`);
+  return new Map(found);
+}
+
 /**
- * Looks up what a species or form can learn, given every species' lists (a Map from species ID to readMoveLists).
+ * Looks up what a species or form can learn, given every species' lists (a Map from species ID to readMoveLists) and
+ * every starter's egg moves. `egg.from` is the starter they belong to, and `egg` is undefined when there is none.
  * `formKey` is undefined for the plain species, which uses its first form's lists like the game does.
  */
-export function createLearnsets(lists) {
+export function createLearnsets(lists, eggMoves = new Map()) {
   const evolvesFrom = new Map();
   for (const [id, { evolvesInto }] of lists) for (const target of evolvesInto) evolvesFrom.set(target, id);
 
@@ -119,9 +130,14 @@ export function createLearnsets(lists) {
       ...(before ? tmsOf(before, form ? key : undefined, seen) : []),
     ])];
   };
+  const eggOf = id => {
+    let from = id;
+    while (from !== undefined && !eggMoves.has(from)) from = evolvesFrom.get(from);
+    return from === undefined ? undefined : { from, moves: eggMoves.get(from) };
+  };
   return (id, form) => {
     const own = get(id);
     const level = [...own.level, ...(own.formLevel.get(formKeyOf(id, form)) ?? [])];
-    return { level: level.sort((a, b) => a[0] - b[0]), tms: tmsOf(id, form) };
+    return { level: level.sort((a, b) => a[0] - b[0]), tms: tmsOf(id, form), egg: eggOf(id) };
   };
 }

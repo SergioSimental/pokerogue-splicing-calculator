@@ -119,6 +119,19 @@ function content(target: MovesTarget, data: MoveData): HTMLElement[] {
     out.push(group("From a Memory Mushroom at any level", "The ones marked \u201con evolving\u201d are also offered when that Pokémon evolves.", list(moves.special.map(specialItem))));
   }
 
+  if (moves.egg) {
+    const start = moves.egg.from === target.primary ? "" : ` as ${moves.egg.from}`;
+    out.push(group(
+      `Egg moves (from ${target.primary} only)`,
+      `A Memory Mushroom can teach these if ${target.primary} started the run with you${start} and you have already unlocked the move from eggs. Not in Daily Runs, or with the Fresh Start or Moveset Randomizer challenge.`,
+      list(moves.egg.moves.map((name, i) => {
+        const item = h("li");
+        item.append(h("span", "mname", name), i === 3 ? " (rare)" : "");
+        return item;
+      })),
+    ));
+  }
+
   const { both, primary, secondary } = moves.tms;
   const total = both.length + primary.length + secondary.length;
   const tmLists = ([["both", both], ["primary", primary], ["secondary", secondary]] as const)
@@ -130,6 +143,6 @@ function content(target: MovesTarget, data: MoveData): HTMLElement[] {
   out.push(total > 0
     ? group(`TMs (${total})`, "It can use every TM that either Pokémon can.", ...tmLists)
     : group("TMs", "Neither Pokémon can use any TMs."));
-  out.push(h("p", "hint", "Not listed yet: egg moves, and moves that only an earlier evolution learns by level."));
+  out.push(h("p", "hint", "Not listed: moves that only an earlier evolution learns by level."));
   return out;
 }
