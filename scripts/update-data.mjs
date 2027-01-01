@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
- * Regenerates data/pokemon.json from PokeRogue's source code.
+ * Regenerates data/pokemon.json and data/moves.json from PokeRogue's source code.
  *
  * Reads src/data/balance/species/generation-NN.ts from the upstream repo,
  * pulls out each species' types, base stats, regular and hidden abilities and passive
  * ability (plus alternate forms whose types, stats or passive differ from the base
- * species), and writes the result.
- * Ability display names come from PokeRogue's English locale file.
+ * species), and writes the result. The moves each entry learns by level, by TM and from eggs
+ * (src/data/balance/moves/egg-moves.ts) go in a second file, which the page only downloads when someone opens the moves list.
+ * Ability and move display names come from PokeRogue's English locale file.
  *
  * Usage:   node scripts/update-data.mjs
  * Options: POKEROGUE_REF=<branch|tag|sha>          which upstream ref to read (default: main)
  *          POKEROGUE_LOCALE_REF=<branch|tag|sha>   which ref of the locales repo to read (default: main)
  *
- * Needs Node 18+ (built-in fetch). The output file is only replaced when every
+ * Needs Node 18+ (built-in fetch). The output files are only replaced when every
  * sanity check passes, so a failed run never leaves bad data behind.
  */
 import dns from "node:dns";
@@ -21,7 +22,8 @@ import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { readAbilities } from "./abilities-parser.mjs";
 import { hasEvolutions } from "./evolutions.mjs";
-import { formName, isMaxForm, isMegaForm } from "./form-names.mjs";
+import { formName, isMaxForm, isMegaForm, resolveFormKey } from "./form-names.mjs";
+import { createLearnsets, readEggMoves, readMoveLists } from "./learnsets.mjs";
 
 // Some networks reset Node's IPv6 connections to GitHub (ECONNRESET) while IPv4 works fine.
 // Same effect as running node with --dns-result-order=ipv4first --no-network-family-autoselection.
@@ -31,11 +33,14 @@ net.setDefaultAutoSelectFamily(false);
 const REPO = "pagefaultgames/pokerogue";
 const REF = process.env.POKEROGUE_REF || "main";
 const BASE_URL = `https://raw.githubusercontent.com/${REPO}/${REF}/src/data/balance/species`;
+const EGG_MOVES_URL = `https://raw.githubusercontent.com/${REPO}/${REF}/src/data/balance/moves/egg-moves.ts`;
 const OUTPUT = fileURLToPath(new URL("../data/pokemon.json", import.meta.url));
+const MOVES_OUTPUT = fileURLToPath(new URL("../data/moves.json", import.meta.url));
 const LOCALE_BASE = `https://raw.githubusercontent.com/pagefaultgames/pokerogue-locales/${process.env.POKEROGUE_LOCALE_REF || "main"}/en`;
 const LOCALE_URL = `${LOCALE_BASE}/ability.json`;
 const SPECIES_LOCALE_URL = `${LOCALE_BASE}/pokemon.json`; // species names, as the game uses them
 const FORM_LOCALE_URL = `${LOCALE_BASE}/pokemon-form-battle.json`; // "Mega {{pokemonName}}" and friends
+const MOVE_LOCALE_URL = `${LOCALE_BASE}/move.json`;
 const MAX_GENERATIONS = 20; // stops at the first missing file, so new generations are picked up automatically
 const MIN_ENTRIES = 1000; // guard against upstream restructuring the files
 // Ability sanity checks. Today about 79% of entries have a hidden ability and 43% have two regular
@@ -44,6 +49,10 @@ const MIN_ENTRIES = 1000; // guard against upstream restructuring the files
 const MIN_HIDDEN_SHARE = 0.4;
 const MIN_TWO_REGULAR_SHARE = 0.15;
 const MIN_CAN_EVOLVE_SHARE = 0.2; // about 45% of entries can still evolve today
+// Every Pokémon learns something by level, and nearly all of them can use TMs (Ditto and a few others cannot).
+const MIN_TM_SHARE = 0.9;
+const MIN_EGG_SHARE = 0.95; // every one of them has egg moves today
+const MIN_MOVES = 500; // different moves in use; about 770 today
 
 const TYPES = new Set([
   "Normal", "Fire", "Water", "Electric", "Grass", "Ice", "Fighting", "Poison", "Ground",
@@ -219,8 +228,10 @@ function parseGeneration(text) {
   return entries;
 }
 
+/** The entries for data/pokemon.json, and `sources`: which species and form each one came from, in the same order. */
 function buildDataset(generations, abilityNames, speciesNames, formTemplates) {
   const out = [];
+  const sources = [];
   const generatedNames = new Set();
   const nameOf = abilityId => {
     const official = abilityNames[camelCase(abilityId)];
@@ -242,6 +253,7 @@ function buildDataset(generations, abilityNames, speciesNames, formTemplates) {
       // Eviolite needs to know whether the species can still evolve. Alternate forms share the species' answer.
       const canEvolve = hasEvolutions(segment, id);
       out.push({ name: baseName, fusionName: speciesName, ...base, canEvolve, isMax: false, isMega: false, isSpecial: SPECIAL_FORM_SPECIES.has(id) });
+      sources.push({ name: baseName, id });
 
       // Keep an alternate form only when its types, stats or passive differ from every earlier
       // entry of the species. Forms that are identical in all three would just add duplicates.
@@ -263,13 +275,70 @@ function buildDataset(generations, abilityNames, speciesNames, formTemplates) {
         const isMega = isMegaForm(field(block, "formKey"));
         // Every other alternate form (Primal, Origin, Therian, Unown letters...) is "special". Regional species are separate species, not forms.
         out.push({ name: `${baseName} (${formLabel})`, fusionName, ...form, canEvolve, isMax, isMega, isSpecial: !isMax && !isMega });
+        sources.push({ name: `${baseName} (${formLabel})`, id, form: resolveFormKey(field(block, "formKey")) ?? undefined });
       });
     }
   }
   if (generatedNames.size > 0) {
     console.warn(`Warning: no official name for ${[...generatedNames].join(", ")}; used generated names.`);
   }
-  return out;
+  return { data: out, sources };
+}
+
+/**
+ * The moves each entry can learn: `moves` lists every move name once, in alphabetical order, and `learnsets` gives each
+ * entry's level moves ([level, move number]; level 0 is "on evolving", -1 is "only from a move relearner"), TMs, and egg
+ * moves with the starter they belong to (the last egg move is the rare one).
+ * An entry that learns exactly what an earlier entry of its species does just gives that entry's name.
+ */
+function buildMoves(generations, sources, eggMoves, moveLocale) {
+  const lists = new Map(generations.flatMap(parseGeneration).map(({ id, segment }) => [id, readMoveLists(segment, id)]));
+  const learnsetOf = createLearnsets(lists, eggMoves);
+  const nameOfSpecies = new Map(sources.filter(s => s.form === undefined).map(s => [s.id, s.name]));
+  const found = sources.map(({ name, id, form }) => ({ name, id, ...learnsetOf(id, form) }));
+
+  const generatedNames = [];
+  const names = new Map();
+  for (const { level, tms, egg } of found) {
+    for (const move of [...level.map(m => m[1]), ...tms, ...(egg?.moves ?? [])]) {
+      if (names.has(move)) continue;
+      const official = moveLocale[camelCase(move)]?.name;
+      if (typeof official !== "string" || official.trim() === "") generatedNames.push(move);
+      names.set(move, official?.trim() || move.split("_").map(capitalize).join(" "));
+    }
+  }
+  if (generatedNames.length > 0) console.warn(`Warning: no official name for the moves ${generatedNames.join(", ")}; used generated names.`);
+
+  const moves = [...new Set(names.values())].sort((a, b) => (a < b ? -1 : 1));
+  if (moves.length !== names.size) throw new Error("Two different moves have the same name.");
+  const numberOf = new Map(moves.map((name, i) => [name, i]));
+  const number = move => numberOf.get(names.get(move));
+
+  const learnsets = {};
+  const firstWith = new Map();
+  for (const { name, id, level, tms, egg } of found) {
+    const learnset = { level: level.map(([l, move]) => [l, number(move)]), tms: tms.map(number).sort((a, b) => a - b) };
+    if (egg) learnset.egg = { from: nameOfSpecies.get(egg.from), moves: egg.moves.map(number) };
+    const key = `${id} ${JSON.stringify(learnset)}`;
+    learnsets[name] = firstWith.get(key) ?? learnset;
+    if (!firstWith.has(key)) firstWith.set(key, name);
+  }
+  return { moves, learnsets };
+}
+
+function validateMoves({ moves, learnsets }, data) {
+  if (moves.length < MIN_MOVES) throw new Error(`Only ${moves.length} moves found (expected at least ${MIN_MOVES}). Upstream file layout probably changed.`);
+  let withTms = 0;
+  let withEgg = 0;
+  for (const { name } of data) {
+    const entry = learnsets[name];
+    const learnset = typeof entry === "string" ? learnsets[entry] : entry;
+    if (!learnset?.level?.length) throw new Error(`${name}: learns no moves by level`);
+    if (learnset.tms.length > 0) withTms++;
+    if (learnset.egg) withEgg++;
+  }
+  if (withTms / data.length < MIN_TM_SHARE) throw new Error("Too few entries can use TMs. The tms format upstream probably changed.");
+  if (withEgg / data.length < MIN_EGG_SHARE) throw new Error("Too few entries have egg moves. The egg move file upstream probably changed.");
 }
 
 function validate(data) {
@@ -317,6 +386,14 @@ function serialize(data) {
   return `[\n${data.map(e => JSON.stringify(e)).join(",\n")}\n]\n`;
 }
 
+/** One Pokémon per line here too. */
+function serializeMoves({ moves, learnsets }) {
+  const lines = Object.entries(learnsets).map(([name, entry]) => `${JSON.stringify(name)}:${JSON.stringify(entry)}`);
+  return `{"moves":${JSON.stringify(moves)},\n"learnsets":{\n${lines.join(",\n")}\n}}\n`;
+}
+
+const readOrEmpty = file => readFile(file, "utf8").catch(() => "");
+
 async function readExisting() {
   try {
     return JSON.parse(await readFile(OUTPUT, "utf8"));
@@ -339,30 +416,40 @@ function summarize(oldData, newData) {
 
 async function main() {
   console.log(`Reading ${REPO}@${REF}`);
-  const data = buildDataset(
-    await loadGenerations(),
+  const generations = await loadGenerations();
+  const { data, sources } = buildDataset(
+    generations,
     await loadAbilityNames(),
     await loadRequiredLocale(SPECIES_LOCALE_URL, "the species name locale file"),
     await loadRequiredLocale(FORM_LOCALE_URL, "the form name locale file"),
   );
   validate(data);
+  const eggText = await fetchText(EGG_MOVES_URL);
+  if (eggText === null) throw new Error(`Could not find ${EGG_MOVES_URL}. Did the upstream file layout change?`);
+  const moves = buildMoves(generations, sources, readEggMoves(eggText), await loadRequiredLocale(MOVE_LOCALE_URL, "the move name locale file"));
+  validateMoves(moves, data);
 
+  // Both files are checked before either is written, so they always belong together.
   const oldData = await readExisting();
   const output = serialize(data);
-  let previous = "";
-  try { previous = await readFile(OUTPUT, "utf8"); } catch { /* first run */ }
-
-  if (output === previous) {
-    console.log(`No changes (${data.length} entries).`);
-    return;
+  const movesOutput = serializeMoves(moves);
+  if (output === await readOrEmpty(OUTPUT)) {
+    console.log(`No changes to data/pokemon.json (${data.length} entries).`);
+  } else {
+    summarize(oldData, data);
+    await writeFile(OUTPUT, output, "utf8");
+    console.log(`Wrote ${data.length} entries to data/pokemon.json`);
   }
-  summarize(oldData, data);
-  await writeFile(OUTPUT, output, "utf8");
-  console.log(`Wrote ${data.length} entries to data/pokemon.json`);
+  if (movesOutput === await readOrEmpty(MOVES_OUTPUT)) {
+    console.log(`No changes to data/moves.json (${moves.moves.length} moves).`);
+  } else {
+    await writeFile(MOVES_OUTPUT, movesOutput, "utf8");
+    console.log(`Wrote ${moves.moves.length} moves to data/moves.json`);
+  }
 }
 
 main().catch(err => {
   console.error(`\nUpdate failed: ${err.message}`);
-  console.error("data/pokemon.json was left unchanged.");
+  console.error("The data files were left unchanged.");
   process.exit(1);
 });

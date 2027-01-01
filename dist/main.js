@@ -6,6 +6,7 @@ import { clampIv, clampLevel, fuse, statAtLevel } from "./fuse.js";
 import { battleMultiplier, battleStat, mergeHeldItems } from "./heldItems.js";
 import { createHeldPanel } from "./heldPanel.js";
 import { fusedSpeciesName } from "./fusionName.js";
+import { createMovesPanel } from "./movesPanel.js";
 import { NATURES, natureLabel, natureMultiplier } from "./natures.js";
 import { createPartnerPanel } from "./partnerPanel.js";
 import { decodeSetup, defaultFilters, emptyItems, encodeSetup } from "./share.js";
@@ -30,6 +31,7 @@ const natureChoices = NATURES.map(n => ({ label: natureLabel(n), text: normalize
 // ability) only when the secondary Pokémon changes, not on every re-render.
 const ability = createAbilityPick(abilitySelect, () => secondaryBox.index);
 const panel = createPartnerPanel({ getDex: () => dex, secondaryBox, passiveToggle, ability, onChange: render });
+const movesPanel = createMovesPanel();
 function render() {
     const primary = dex[primaryBox.index];
     const secondary = dex[secondaryBox.index];
@@ -63,6 +65,7 @@ function render() {
         passiveShown: passiveToggle.checked, primaryHeld, secondaryHeld, held, ivs,
     });
     panel.render(primary, level, ivs, held, natureBox.index);
+    movesPanel.show({ fusedName, primary: primary.name, secondary: secondary.name, level });
     writeLink(primary, secondary);
 }
 // ---- Shareable links: the current build lives in the page's query string ----
